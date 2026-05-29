@@ -22,6 +22,8 @@ import (
 const (
 	ContainerTemplate = "container_template.conf"
 	GuacTemplate      = "guac_template.conf"
+	DefaultProxyUser  = "flowcase_user"
+	KasmProxyUser     = "kasm_user"
 )
 
 // Renderer renders nginx config snippets and writes them under
@@ -41,7 +43,13 @@ func New(templateDir, outputDir string) *Renderer {
 // string nginx forwards to the upstream container as
 // `Authorization: Basic <returned>`. Mirrors droplet.py:519.
 func AuthHeader(authToken string) string {
-	return base64.StdEncoding.EncodeToString([]byte("flowcase_user:" + authToken))
+	return AuthHeaderForUser(DefaultProxyUser, authToken)
+}
+
+// AuthHeaderForUser returns the base64-encoded `<username>:<authToken>`
+// string nginx forwards to the upstream container.
+func AuthHeaderForUser(username, authToken string) string {
+	return base64.StdEncoding.EncodeToString([]byte(username + ":" + authToken))
 }
 
 // RenderContainerConfig fills the container template's four

@@ -1,6 +1,9 @@
 var iframe = document.getElementById('iframe-id');
+var vncConnected = false;
+var noVNCInitialized = false;
 
 const isGuacamole = instanceInfo.droplet.droplet_type != 'container';
+const isKasmRuntime = instanceInfo.droplet.container_runtime_profile == 'kasm';
 
 window.onload = function() {
 	InitializeEventListeners();
@@ -11,7 +14,17 @@ window.onload = function() {
 function ReloadIFrame() {
 	var url = `/desktop/${instanceInfo.id}/vnc/vnc.html?`;
 	if (!isGuacamole) {
-		url += `path=/desktop/${instanceInfo.id}/vnc/websockify&cursor=true&resize=remote&autoconnect=true&reconnect=true&clipboard_up=true&clipboard_down=true&clipboard_seamless=true&toggle_control_panel=null`;
+		var websocketPath = isKasmRuntime
+			? `desktop/${instanceInfo.id}/vnc/websockify`
+			: `/desktop/${instanceInfo.id}/vnc/websockify`;
+		// Kasm desktops do not reflow their root window/panel on KasmVNC
+		// dynamic (server-side) resize: a remote resize grows/shrinks the
+		// framebuffer while the desktop content stays in a small rectangle,
+		// leaving the rest of the canvas black ("background only"). Scale the
+		// framebuffer client-side instead and keep the server pinned to the
+		// resolution written into ~/.vnc/kasmvnc.yaml at startup.
+		var resizeMode = isKasmRuntime ? 'scale' : 'remote';
+		url += `path=${encodeURIComponent(websocketPath)}&cursor=true&resize=${resizeMode}&autoconnect=true&reconnect=true&clipboard_up=true&clipboard_down=true&clipboard_seamless=true&toggle_control_panel=null`;
 	} 
 	else {
 		url += `instance_id=${instanceInfo.id}&guac_token=${instanceInfo.guac_token}`;
@@ -38,17 +51,25 @@ function receiveMessage(event) {
 			OnVNCSuccess();
 		}
 		else if (event.data.value == 'connecting') {
+			vncConnected = false;
 			ShowLoadingScreen("Connecting...");
 		}
 		else if (event.data.value == 'reconnecting') {
+			vncConnected = false;
 			ShowLoadingScreen("Reconnecting...");
 		}
 		else {
+			vncConnected = false;
 			document.querySelector('.sidebar').style.display = 'none';
 		}
 	} else if (event.data.action == 'enable_audio') { //This triggers when the user clicks the canvas, so we are going to use it to hide the sidebar
 		if (event.data.value === null) {
 			toggleSidebar("hide");
+		}
+	} else if (event.data.action == 'noVNC_initialized') {
+		noVNCInitialized = true;
+		if (!isKasmRuntime) {
+			HideLoadingScreen();
 		}
 	} else if (event.data.action == 'togglenav') {
 		toggleSidebar();
@@ -56,24 +77,85 @@ function receiveMessage(event) {
 }
 
 iframe.onload = function() {
-	setTimeout(function() {
-		if (!IsVNCConnected()) {
+	let attempts = 0;
+	const maxAttempts = 10;
+
+	function waitForVNCReady() {
+		if (vncConnected) {
+			return;
+		}
+
+		if (IsVNCConnected()) {
+			OnVNCSuccess();
+			return;
+		}
+
+		if (IsNoVNCInitialized()) {
+			noVNCInitialized = true;
+			if (!isKasmRuntime) {
+				HideLoadingScreen();
+				return;
+			}
+		}
+
+		attempts += 1;
+		if (attempts >= maxAttempts) {
 			console.log("iframe not loaded, reloading...");
 			iframe.src = iframe.src;
+			return;
 		}
-	}, 100);
+
+		setTimeout(waitForVNCReady, 500);
+	}
+
+	setTimeout(waitForVNCReady, 100);
 }
 
 function IsVNCConnected() {
-	if (iframe == null) {
+	if (iframe == null || iframe.contentDocument == null) {
 		return false;
 	}
-	var iframeTitle = iframe.contentDocument.title;
-	return isGuacamole ? iframeTitle.includes("Guacamole") : iframeTitle.includes("KasmVNC");
+
+	try {
+		var iframeDocument = iframe.contentDocument;
+		var iframeTitle = iframeDocument.title || "";
+		if (isGuacamole) {
+			return iframeTitle.includes("Guacamole");
+		}
+
+		var iframeRoot = iframeDocument.documentElement;
+		return iframeTitle.includes("KasmVNC") &&
+			iframeRoot != null &&
+			iframeRoot.classList.contains("noVNC_connected");
+	} catch (error) {
+		return false;
+	}
+}
+
+function IsNoVNCInitialized() {
+	if (iframe == null || iframe.contentDocument == null) {
+		return false;
+	}
+
+	try {
+		var iframeDocument = iframe.contentDocument;
+		var iframeTitle = iframeDocument.title || "";
+		var iframeRoot = iframeDocument.documentElement;
+		return iframeTitle.includes("KasmVNC") &&
+			iframeRoot != null &&
+			!iframeRoot.classList.contains("noVNC_loading");
+	} catch (error) {
+		return false;
+	}
 }
 
 
 function OnVNCSuccess() {
+	if (vncConnected) {
+		return;
+	}
+	vncConnected = true;
+
 	HideLoadingScreen();
 
 	//Show the sidebar
@@ -83,25 +165,36 @@ function OnVNCSuccess() {
 
 	if (isGuacamole) return;
 
+	var iframeDocument = iframe.contentDocument;
+	if (iframeDocument == null) {
+		return;
+	}
+
 	//quality select
 	var qualitySelect = document.getElementById('control-quality-select');
-	qualitySelect.value = iframe.contentDocument.getElementById('noVNC_setting_video_quality').value;
+	var iframeQualitySelect = iframeDocument.getElementById('noVNC_setting_video_quality');
+	if (qualitySelect != null && iframeQualitySelect != null) {
+		qualitySelect.value = iframeQualitySelect.value;
 
-	qualitySelect.addEventListener('change', function() {
-		iframe.contentDocument.getElementById('noVNC_setting_video_quality').value = qualitySelect.value;
-		iframe.contentDocument.getElementById('noVNC_setting_video_quality').dispatchEvent(new Event('change'));
-	});
+		qualitySelect.addEventListener('change', function() {
+			iframeQualitySelect.value = qualitySelect.value;
+			iframeQualitySelect.dispatchEvent(new Event('change'));
+		});
+	}
 
 	//game mode checkbox
 	var gameModeCheckbox = document.getElementById('control-game-mode');
-	gameModeCheckbox.addEventListener('change', function() {
-		iframe.contentDocument.getElementById('noVNC_game_mode_button').click();
-		document.getElementById('control-game-mode-check').classList.toggle('fa-check');
+	var iframeGameModeButton = iframeDocument.getElementById('noVNC_game_mode_button');
+	if (gameModeCheckbox != null && iframeGameModeButton != null) {
+		gameModeCheckbox.addEventListener('change', function() {
+			iframeGameModeButton.click();
+			document.getElementById('control-game-mode-check').classList.toggle('fa-check');
 
-		if (document.getElementById('control-game-mode-check').classList.contains('fa-check')) {
-			toggleSidebar();
-		}
-	});
+			if (document.getElementById('control-game-mode-check').classList.contains('fa-check')) {
+				toggleSidebar();
+			}
+		});
+	}
 
 	//enable audio
 	ToggleAudioButton();

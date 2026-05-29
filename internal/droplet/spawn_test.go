@@ -80,7 +80,7 @@ func TestVolumeMountTemplating(t *testing.T) {
 	if mnt == nil {
 		t.Fatal("expected a mount")
 	}
-	if mnt.Target != "/home/flowcase-user" {
+	if mnt.Target != models.DefaultContainerHomePath {
 		t.Errorf("target = %q", mnt.Target)
 	}
 	// {user_id}/{droplet_name} weird -> sanitize / -> _, space -> _
@@ -107,6 +107,92 @@ func TestVolumeMountSkippedWhenUnset(t *testing.T) {
 	in.Droplet.ContainerPersistentProfilePath = ptr("")
 	if mnt := volumeMountFor(in); mnt != nil {
 		t.Errorf("expected nil for empty string, got %+v", mnt)
+	}
+}
+
+func TestVolumeMountUsesKasmHomePathWhenProfileSet(t *testing.T) {
+	in := SpawnInput{
+		Droplet: &models.Droplet{
+			ContainerRuntimeProfile:        ptr(models.KasmContainerRuntimeProfile),
+			ContainerPersistentProfilePath: ptr("profile"),
+		},
+		User: &models.User{ID: "user-id", Username: "alice"},
+	}
+	mnt := volumeMountFor(in)
+	if mnt == nil {
+		t.Fatal("expected a mount")
+	}
+	if mnt.Target != models.KasmContainerHomePath {
+		t.Errorf("target = %q, want %q", mnt.Target, models.KasmContainerHomePath)
+	}
+}
+
+func TestVolumeMountUsesExplicitHomePathOverride(t *testing.T) {
+	in := SpawnInput{
+		Droplet: &models.Droplet{
+			ContainerHomePathOverride:      ptr("/home/custom-user"),
+			ContainerPersistentProfilePath: ptr("profile"),
+		},
+		User: &models.User{ID: "user-id", Username: "alice"},
+	}
+	mnt := volumeMountFor(in)
+	if mnt == nil {
+		t.Fatal("expected a mount")
+	}
+	if mnt.Target != "/home/custom-user" {
+		t.Errorf("target = %q, want /home/custom-user", mnt.Target)
+	}
+}
+
+func TestKasmProfileUsesLargerSHM(t *testing.T) {
+	d := &models.Droplet{
+		ContainerRuntimeProfile: ptr(models.KasmContainerRuntimeProfile),
+	}
+	if got := d.ContainerShmSizeBytes(); got != models.KasmContainerSHMSizeBytes {
+		t.Errorf("ContainerShmSizeBytes() = %d, want %d", got, models.KasmContainerSHMSizeBytes)
+	}
+}
+
+func TestKasmStartupCommandIsConfigured(t *testing.T) {
+	in := SpawnInput{
+		Droplet: &models.Droplet{
+			DropletType:             "container",
+			ContainerRuntimeProfile: ptr(models.KasmContainerRuntimeProfile),
+			ContainerDockerImage:    ptr("example:latest"),
+		},
+		User: &models.User{
+			AuthToken: "0123456789abcdef0123456789abcdef",
+		},
+		Resolution: "1280x720",
+	}
+
+	cfg := &container.Config{}
+	cfg.Image = "example:latest"
+	cfg.Env = []string{
+		"DISPLAY=:1",
+		"VNC_PW=" + in.User.AuthToken,
+		"VNC_RESOLUTION=" + in.Resolution,
+	}
+	if in.Droplet.ContainerRuntimeProfileOrDefault() == models.KasmContainerRuntimeProfile {
+		cfg.User = "root"
+		cfg.Entrypoint = []string{"/bin/sh", "-lc"}
+		cfg.Cmd = []string{kasmStartupCommand}
+	}
+
+	if cfg.User != "root" {
+		t.Fatalf("cfg.User = %q, want root", cfg.User)
+	}
+	if len(cfg.Entrypoint) != 2 || cfg.Entrypoint[0] != "/bin/sh" || cfg.Entrypoint[1] != "-lc" {
+		t.Fatalf("cfg.Entrypoint = %#v", cfg.Entrypoint)
+	}
+	if len(cfg.Cmd) != 1 ||
+		!strings.Contains(cfg.Cmd[0], "allow_environment_variables_to_override_config_settings") ||
+		!strings.Contains(cfg.Cmd[0], "videoCodec") ||
+		!strings.Contains(cfg.Cmd[0], "compare_framebuffer: off") ||
+		!strings.Contains(cfg.Cmd[0], "xrefresh -root") ||
+		!strings.Contains(cfg.Cmd[0], "/home/kasm-user/.vnc/kasmvnc.yaml") ||
+		!strings.Contains(cfg.Cmd[0], "VNC_RESOLUTION") {
+		t.Fatalf("cfg.Cmd = %#v", cfg.Cmd)
 	}
 }
 

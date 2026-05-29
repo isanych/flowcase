@@ -6,6 +6,67 @@ from __init__ import __version__
 
 docker_client = None
 
+
+def _get_active_instance_ids(app=None):
+	"""Return the set of persisted droplet instance IDs if app context is available."""
+	if not app:
+		return set()
+
+	from models.droplet import DropletInstance
+
+	with app.app_context():
+		instances = DropletInstance.query.all()
+		return {instance.id for instance in instances}
+
+
+def cleanup_nginx_configs(instance_ids):
+	"""Remove orphaned per-instance nginx configs that no longer have DB rows."""
+	nginx_config_dir = "/flowcase/nginx/containers.d"
+	if not os.path.isdir(nginx_config_dir):
+		return 0
+
+	removed_configs = 0
+	for filename in os.listdir(nginx_config_dir):
+		if not filename.endswith(".conf"):
+			continue
+
+		instance_id = filename[:-5]
+		if instance_id in instance_ids:
+			continue
+
+		config_path = os.path.join(nginx_config_dir, filename)
+		try:
+			os.remove(config_path)
+			removed_configs += 1
+			print(f"Removed orphaned nginx config {config_path}")
+		except Exception as e:
+			print(f"Error removing orphaned nginx config {config_path}: {str(e)}")
+
+	return removed_configs
+
+
+def cleanup_missing_instance_records(app, instance_ids, running_instance_ids):
+	"""Delete persisted instance rows whose backing containers no longer exist."""
+	if not app:
+		return set()
+
+	missing_instance_ids = instance_ids - running_instance_ids
+	if not missing_instance_ids:
+		return set()
+
+	from __init__ import db
+	from models.droplet import DropletInstance
+
+	with app.app_context():
+		for instance_id in missing_instance_ids:
+			instance = DropletInstance.query.filter_by(id=instance_id).first()
+			if instance:
+				db.session.delete(instance)
+				print(f"Removed stale droplet instance record {instance_id}")
+		db.session.commit()
+
+	return missing_instance_ids
+
 def init_docker():
 	global docker_client
 	
@@ -41,23 +102,23 @@ def get_docker_version():
 
 def cleanup_containers(app=None):
 	"""Clean up orphaned containers and restart existing ones"""
+	instance_ids = _get_active_instance_ids(app)
+	removed_configs = 0
+
 	if not docker_client:
+		removed_configs = cleanup_nginx_configs(instance_ids)
+		if removed_configs:
+			print(f"Removed {removed_configs} orphaned nginx config(s)")
 		print("No Docker client available, skipping container cleanup")
 		return
 		
 	try:
-		# Import here to avoid circular imports
-		from models.droplet import DropletInstance
-		
 		print("Starting container cleanup and persistence check")
-		
-		# Get all instance IDs from the database - handle application context
-		instance_ids = []
+
 		if app:
-			with app.app_context():
-				instances = DropletInstance.query.all()
-				instance_ids = [instance.id for instance in instances]
-				print(f"Found {len(instance_ids)} active droplet instances in database")
+			print(f"Found {len(instance_ids)} active droplet instances in database")
+			if removed_configs:
+				print(f"Removed {removed_configs} orphaned nginx config(s)")
 		else:
 			# When called without app context, just clean up orphaned containers
 			# based on naming pattern without checking database
@@ -68,6 +129,7 @@ def cleanup_containers(app=None):
 		flowcase_containers = 0
 		orphaned_containers = 0
 		restarted_containers = 0
+		running_instance_ids = set()
 		
 		for container in containers:
 			regex = re.compile(r"flowcase_generated_([a-z0-9]+(-[a-z0-9]+)+)", re.IGNORECASE)
@@ -76,6 +138,7 @@ def cleanup_containers(app=None):
 				flowcase_containers += 1
 				# Extract instance ID from container name
 				container_instance_id = container.name.replace("flowcase_generated_", "")
+				running_instance_ids.add(container_instance_id)
 				
 				if app:
 					# If container doesn't have a corresponding instance in the database, remove it
@@ -107,6 +170,15 @@ def cleanup_containers(app=None):
 						except Exception as e:
 							print(f"Error restarting container {container.name}: {str(e)}")
 		
+		missing_instance_ids = cleanup_missing_instance_records(app, instance_ids, running_instance_ids)
+		if missing_instance_ids:
+			instance_ids -= missing_instance_ids
+			print(f"Removed {len(missing_instance_ids)} stale droplet instance record(s)")
+
+		removed_configs = cleanup_nginx_configs(instance_ids)
+		if removed_configs:
+			print(f"Removed {removed_configs} orphaned nginx config(s)")
+
 		print(f"Container cleanup complete: {flowcase_containers} flowcase containers found, {orphaned_containers} orphaned containers removed, {restarted_containers} containers restarted")
 							
 	except Exception as e:

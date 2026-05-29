@@ -110,6 +110,20 @@ Before installing Flowcase, ensure you have:
 
 ## Configuration
 
+### Container Image Compatibility
+
+Container droplets now support a **Runtime Profile** in the admin UI:
+
+- **Flowcase** keeps the existing Flowcase desktop-image defaults.
+- **Kasm** adjusts the runtime for Kasm-style desktop images such as `ubuntu-resolute-desktop`, including the default home path (`/home/kasm-user`), a larger `/dev/shm` allocation, and the Kasm-style `/dockerstartup/...` startup flow.
+
+For fresh distro images, you can either:
+
+1. Build on a Kasm-style image and select the **Kasm** runtime profile.
+2. Keep the **Flowcase** runtime profile and optionally set a custom **Home Path Override** if your image uses a different user home.
+
+For the current compatibility target, Flowcase assumes the image still exposes the browser desktop on port `6901` and accepts the standard `DISPLAY`, `VNC_PW`, and `VNC_RESOLUTION` environment variables.
+
 ### Environment Variables
 
 Create a `.env` file with the following variables:

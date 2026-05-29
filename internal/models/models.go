@@ -68,6 +68,8 @@ type Droplet struct {
 	DropletType                    string  `db:"droplet_type"`
 	ContainerDockerImage           *string `db:"container_docker_image"`
 	ContainerDockerRegistry        *string `db:"container_docker_registry"`
+	ContainerRuntimeProfile        *string `db:"container_runtime_profile"`
+	ContainerHomePathOverride      *string `db:"container_home_path"`
 	ContainerCores                 *int    `db:"container_cores"`
 	ContainerMemory                *int    `db:"container_memory"`
 	ContainerPersistentProfilePath *string `db:"container_persistent_profile_path"`

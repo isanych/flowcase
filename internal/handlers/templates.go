@@ -103,6 +103,7 @@ type DropletPageData struct {
 	InstanceID string
 	GuacToken  string
 	Guacamole  bool
+	CacheBust  int64
 	Droplet    DropletView
 }
 
@@ -112,5 +113,6 @@ type DropletView struct {
 	ID          string
 	DisplayName string
 	DropletType string
+	ContainerRuntimeProfile string
 	ImagePath   string
 }

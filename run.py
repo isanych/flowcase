@@ -35,6 +35,10 @@ app = create_app(config)
 with app.app_context():
 	initialize_database_and_setup()
 
+from utils.docker import init_docker, cleanup_containers
+init_docker()
+cleanup_containers(app)
+
 if __name__ == '__main__':
 	# Start with base gunicorn command
 	gunicorn_args = ['gunicorn', '-c', 'gunicorn.conf.py', 'run:app']

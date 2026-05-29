@@ -30,14 +30,34 @@ func GuacImage(version string) string {
 	return "flowcaseweb/flowcase-guac:" + version
 }
 
+const kasmStartupCommand = "if [ -f /etc/kasmvnc/kasmvnc.yaml ]; then " +
+	"sed -i '/allow_environment_variables_to_override_config_settings/d;/^\\s*videoCodec\\s*:/d' /etc/kasmvnc/kasmvnc.yaml; " +
+	"fi; " +
+	"mkdir -p /home/kasm-user/.vnc; " +
+	"if [ -n \"$VNC_RESOLUTION\" ]; then " +
+	"W=\"${VNC_RESOLUTION%x*}\"; " +
+	"H=\"${VNC_RESOLUTION#*x}\"; " +
+	"printf 'desktop:\\n  resolution:\\n    width: %s\\n    height: %s\\nencoding:\\n  compare_framebuffer: off\\n' " +
+	"\"$W\" \"$H\" > /home/kasm-user/.vnc/kasmvnc.yaml; " +
+	"else " +
+	"printf 'encoding:\\n  compare_framebuffer: off\\n' > /home/kasm-user/.vnc/kasmvnc.yaml; " +
+	"fi; " +
+	"chown -R kasm-user:kasm-user /home/kasm-user/.vnc; " +
+	"su -s /bin/bash -c 'sleep 5; DISPLAY=:1 xrefresh -root' kasm-user & " +
+	"exec su -s /bin/bash -c " +
+	"'/dockerstartup/kasm_default_profile.sh " +
+	"/dockerstartup/vnc_startup.sh " +
+	"/dockerstartup/kasm_startup.sh --wait' " +
+	"kasm-user"
+
 // SpawnInput bundles everything Spawn needs. Kept as a struct rather
 // than positional args because the call site in handlers will already
 // have most of these as locals.
 type SpawnInput struct {
-	Droplet    *models.Droplet
-	User       *models.User
-	InstanceID string // matches the DropletInstance.ID from the DB
-	Resolution string // "1280x720" by default
+	Droplet     *models.Droplet
+	User        *models.User
+	InstanceID  string // matches the DropletInstance.ID from the DB
+	Resolution  string // "1280x720" by default
 	GuacVersion string // orchestrator version, used as the guac image tag
 }
 
@@ -88,6 +108,11 @@ func Spawn(ctx context.Context, dx *dockerx.Client, in SpawnInput) (string, erro
 			"VNC_PW=" + in.User.AuthToken,
 			"VNC_RESOLUTION=" + in.Resolution,
 		}
+		if in.Droplet.ContainerRuntimeProfileOrDefault() == models.KasmContainerRuntimeProfile {
+			cfg.User = "root"
+			cfg.Entrypoint = []string{"/bin/sh", "-lc"}
+			cfg.Cmd = []string{kasmStartupCommand}
+		}
 
 		// Mem limit / cpu shares only apply to container droplets, and
 		// only when the droplet specifies them. Guac droplets default
@@ -96,6 +121,9 @@ func Spawn(ctx context.Context, dx *dockerx.Client, in SpawnInput) (string, erro
 			// Python: f"{droplet.container_memory}000000" — i.e.
 			// `<MB>000000` bytes, which is megabytes scaled by 1e6.
 			hostCfg.Memory = int64(*in.Droplet.ContainerMemory) * 1_000_000
+		}
+		if shmSize := in.Droplet.ContainerShmSizeBytes(); shmSize > 0 {
+			hostCfg.ShmSize = shmSize
 		}
 		if in.Droplet.ContainerCores != nil {
 			hostCfg.CPUShares = int64(*in.Droplet.ContainerCores) * 1024
@@ -193,7 +221,7 @@ func volumeMountFor(in SpawnInput) *mount.Mount {
 	return &mount.Mount{
 		Type:   mount.TypeVolume,
 		Source: name,
-		Target: "/home/flowcase-user",
+		Target: in.Droplet.ContainerHomePath(),
 	}
 }
 

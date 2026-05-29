@@ -10,6 +10,11 @@ from models.droplet import Droplet, DropletInstance
 from models.registry import Registry
 from models.log import Log
 from utils.permissions import Permissions
+from utils.container_runtime import (
+	DEFAULT_CONTAINER_RUNTIME_PROFILE,
+	SUPPORTED_CONTAINER_RUNTIME_PROFILES,
+	get_container_runtime_profile,
+)
 import utils.docker
 import subprocess
 
@@ -174,6 +179,8 @@ def api_admin_droplets():
 			"droplet_type": droplet.droplet_type,
 			"container_docker_image": droplet.container_docker_image,
 			"container_docker_registry": droplet.container_docker_registry,
+			"container_runtime_profile": get_container_runtime_profile(droplet),
+			"container_home_path": droplet.container_home_path,
 			"container_cores": droplet.container_cores,
 			"container_memory": droplet.container_memory,
 			"container_persistent_profile_path": droplet.container_persistent_profile_path,
@@ -253,6 +260,17 @@ def api_admin_edit_droplet():
 			return jsonify({"success": False, "error": "Cores cannot be negative"}), 400
 		if droplet.container_memory < 0:
 			return jsonify({"success": False, "error": "Memory cannot be negative"}), 400
+
+		runtime_profile = request.json.get('container_runtime_profile', None)
+		if runtime_profile:
+			runtime_profile = str(runtime_profile).strip().lower()
+			if runtime_profile not in SUPPORTED_CONTAINER_RUNTIME_PROFILES:
+				return jsonify({"success": False, "error": "Container runtime profile is invalid"}), 400
+		droplet.container_runtime_profile = runtime_profile or DEFAULT_CONTAINER_RUNTIME_PROFILE
+
+		droplet.container_home_path = request.json.get('container_home_path')
+		if not droplet.container_home_path:
+			droplet.container_home_path = None
 
 		droplet.container_persistent_profile_path = request.json.get('container_persistent_profile_path')
 		if not droplet.container_persistent_profile_path:

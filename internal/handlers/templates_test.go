@@ -161,10 +161,12 @@ func TestRenderDropletGuacomole(t *testing.T) {
 		InstanceID: "INST123",
 		GuacToken:  "tok",
 		Guacamole:  true,
+		CacheBust:  123,
 		Droplet: handlers.DropletView{
-			ID:          "d1",
-			DisplayName: "VNC",
-			DropletType: "vnc",
+			ID:                      "d1",
+			DisplayName:             "VNC",
+			DropletType:             "vnc",
+			ContainerRuntimeProfile: "flowcase",
 		},
 	}
 	out := render(t, r, "droplet.html.tmpl", data)
@@ -195,11 +197,13 @@ func TestRenderDropletContainerHasAudioAndUpload(t *testing.T) {
 	data := handlers.DropletPageData{
 		InstanceID: "C1",
 		Guacamole:  false,
+		CacheBust:  123,
 		Droplet: handlers.DropletView{
-			ID:          "d-c",
-			DisplayName: "Code",
-			DropletType: "container",
-			ImagePath:   "/static/img/code.png",
+			ID:                      "d-c",
+			DisplayName:             "Code",
+			DropletType:             "container",
+			ContainerRuntimeProfile: "flowcase",
+			ImagePath:               "/static/img/code.png",
 		},
 	}
 	out := render(t, r, "droplet.html.tmpl", data)
@@ -219,10 +223,12 @@ func TestRenderDropletDefaultImageWhenMissing(t *testing.T) {
 	r := newRegistry(t)
 	data := handlers.DropletPageData{
 		InstanceID: "C1",
+		CacheBust:  123,
 		Droplet: handlers.DropletView{
-			ID:          "d",
-			DisplayName: "X",
-			ImagePath:   "", // empty -> default
+			ID:                      "d",
+			DisplayName:             "X",
+			ContainerRuntimeProfile: "flowcase",
+			ImagePath:               "", // empty -> default
 		},
 	}
 	out := render(t, r, "droplet.html.tmpl", data)
@@ -247,4 +253,3 @@ func defaultData(name string) any {
 	}
 	return nil
 }
-

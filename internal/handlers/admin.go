@@ -683,6 +683,8 @@ type adminDropletView struct {
 	DropletType                    string  `json:"droplet_type"`
 	ContainerDockerImage           *string `json:"container_docker_image"`
 	ContainerDockerRegistry        *string `json:"container_docker_registry"`
+	ContainerRuntimeProfile        string  `json:"container_runtime_profile"`
+	ContainerHomePath              *string `json:"container_home_path"`
 	ContainerCores                 *int    `json:"container_cores"`
 	ContainerMemory                *int    `json:"container_memory"`
 	ContainerPersistentProfilePath *string `json:"container_persistent_profile_path"`
@@ -747,6 +749,8 @@ func dropletToAdminView(d models.Droplet) adminDropletView {
 		DropletType:                    d.DropletType,
 		ContainerDockerImage:           d.ContainerDockerImage,
 		ContainerDockerRegistry:        d.ContainerDockerRegistry,
+		ContainerRuntimeProfile:        d.ContainerRuntimeProfileOrDefault(),
+		ContainerHomePath:              d.ContainerHomePathOverride,
 		ContainerCores:                 d.ContainerCores,
 		ContainerMemory:                d.ContainerMemory,
 		ContainerPersistentProfilePath: d.ContainerPersistentProfilePath,
@@ -824,6 +828,8 @@ type adminDropletPayload struct {
 	DropletType                    string     `json:"droplet_type"`
 	ContainerDockerImage           *string    `json:"container_docker_image"`
 	ContainerDockerRegistry        *string    `json:"container_docker_registry"`
+	ContainerRuntimeProfile        *string    `json:"container_runtime_profile"`
+	ContainerHomePath              *string    `json:"container_home_path"`
 	ContainerCores                 flexNumber `json:"container_cores"`
 	ContainerMemory                flexNumber `json:"container_memory"`
 	ContainerPersistentProfilePath *string    `json:"container_persistent_profile_path"`
@@ -836,12 +842,19 @@ type adminDropletPayload struct {
 }
 
 // emptyToNil collapses a *string that points at "" to nil, matching the
-// legacy "if X == ”: X = None" pattern (admin.py:206-217, 274-276).
+// legacy "if X == "": X = None" pattern (admin.py:206-217, 274-276).
 func emptyToNil(s *string) *string {
 	if s == nil || *s == "" {
 		return nil
 	}
 	return s
+}
+
+// trimPtr trims leading and trailing whitespace from a *string in place.
+func trimPtr(s *string) {
+	if s != nil {
+		*s = strings.TrimSpace(*s)
+	}
 }
 
 // EditDroplet handles POST /api/admin/droplet. Mirrors admin.py:190-293.
@@ -861,6 +874,18 @@ func (h *Admin) EditDroplet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errResponse{Error: "invalid JSON"})
 		return
 	}
+
+	trimPtr(p.ContainerDockerImage)
+	trimPtr(p.ContainerDockerRegistry)
+	trimPtr(p.ContainerNetwork)
+	trimPtr(p.ContainerPersistentProfilePath)
+	trimPtr(p.ContainerRuntimeProfile)
+	trimPtr(p.ContainerHomePath)
+	trimPtr(p.ServerIP)
+	trimPtr(p.ServerUsername)
+	trimPtr(p.ServerPassword)
+	trimPtr(p.Description)
+	trimPtr(p.ImagePath)
 
 	if p.DisplayName == "" {
 		writeJSON(w, http.StatusBadRequest, errResponse{Error: "Display Name is required"})
@@ -947,8 +972,19 @@ func (h *Admin) EditDroplet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, errResponse{Error: "Memory cannot be negative"})
 			return
 		}
+		if p.ContainerRuntimeProfile != nil &&
+			!models.IsSupportedContainerRuntimeProfile(*p.ContainerRuntimeProfile) {
+			writeJSON(w, http.StatusBadRequest, errResponse{Error: "Container runtime profile is invalid"})
+			return
+		}
 		d.ContainerDockerRegistry = p.ContainerDockerRegistry
 		d.ContainerDockerImage = p.ContainerDockerImage
+		profile := models.NormalizeContainerRuntimeProfile("")
+		if p.ContainerRuntimeProfile != nil {
+			profile = models.NormalizeContainerRuntimeProfile(*p.ContainerRuntimeProfile)
+		}
+		d.ContainerRuntimeProfile = &profile
+		d.ContainerHomePathOverride = emptyToNil(p.ContainerHomePath)
 		cores := int(p.ContainerCores.val)
 		mem := int(p.ContainerMemory.val)
 		d.ContainerCores = &cores

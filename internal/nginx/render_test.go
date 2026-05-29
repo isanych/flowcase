@@ -41,6 +41,14 @@ func TestAuthHeaderMatchesPython(t *testing.T) {
 	}
 }
 
+func TestAuthHeaderForUser(t *testing.T) {
+	// base64("kasm_user:abc") == "a2FzbV91c2VyOmFiYw=="
+	got := AuthHeaderForUser(KasmProxyUser, "abc")
+	if got != "a2FzbV91c2VyOmFiYw==" {
+		t.Errorf("AuthHeaderForUser(kasm_user, abc) = %q, want a2FzbV91c2VyOmFiYw==", got)
+	}
+}
+
 func TestRenderContainerConfigReplacesAllPlaceholders(t *testing.T) {
 	tdir, odir := fixtureDir(t)
 	r := New(tdir, odir)

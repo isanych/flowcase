@@ -40,14 +40,16 @@ func (r *DropletsRepo) Create(d *Droplet) error {
 	_, err := r.DB.NamedExec(
 		`INSERT INTO droplet(
             id, display_name, description, image_path, droplet_type,
-            container_docker_image, container_docker_registry,
+            container_docker_image, container_docker_registry, container_runtime_profile,
+            container_home_path,
             container_cores, container_memory,
             container_persistent_profile_path, container_network,
             server_ip, server_port, server_username, server_password,
             restricted_groups
          ) VALUES(
             :id, :display_name, :description, :image_path, :droplet_type,
-            :container_docker_image, :container_docker_registry,
+            :container_docker_image, :container_docker_registry, :container_runtime_profile,
+            :container_home_path,
             :container_cores, :container_memory,
             :container_persistent_profile_path, :container_network,
             :server_ip, :server_port, :server_username, :server_password,
@@ -68,6 +70,8 @@ func (r *DropletsRepo) Update(d *Droplet) error {
             droplet_type                       = :droplet_type,
             container_docker_image             = :container_docker_image,
             container_docker_registry          = :container_docker_registry,
+            container_runtime_profile          = :container_runtime_profile,
+            container_home_path                = :container_home_path,
             container_cores                    = :container_cores,
             container_memory                   = :container_memory,
             container_persistent_profile_path  = :container_persistent_profile_path,

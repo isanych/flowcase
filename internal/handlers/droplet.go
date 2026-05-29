@@ -484,6 +484,7 @@ func (h *Droplet) SessionView(w http.ResponseWriter, r *http.Request, tmpls *Reg
 		InstanceID: instanceID,
 		GuacToken:  guacToken,
 		Guacamole:  usingGuac,
+		CacheBust:  time.Now().Unix(),
 		Droplet:    dropletViewFromModel(d),
 	}
 	if err := tmpls.Render(w, "droplet.html.tmpl", view); err != nil {
@@ -500,10 +501,11 @@ func dropletViewFromModel(d *models.Droplet) DropletView {
 		imagePath = *d.ImagePath
 	}
 	return DropletView{
-		ID:          d.ID,
-		DisplayName: d.DisplayName,
-		DropletType: d.DropletType,
-		ImagePath:   imagePath,
+		ID:                      d.ID,
+		DisplayName:             d.DisplayName,
+		DropletType:             d.DropletType,
+		ContainerRuntimeProfile: d.ContainerRuntimeProfileOrDefault(),
+		ImagePath:               imagePath,
 	}
 }
 
@@ -724,6 +726,9 @@ func (h *Droplet) Request(w http.ResponseWriter, r *http.Request) {
 
 	// 9. Render + write nginx config. Container vs guac picks template.
 	authHeader := nginx.AuthHeader(user.AuthToken)
+	if d.ContainerRuntimeProfileOrDefault() == models.KasmContainerRuntimeProfile {
+		authHeader = nginx.AuthHeaderForUser(nginx.KasmProxyUser, user.AuthToken)
+	}
 	cfgBody, err := h.renderNginx(d, instanceID, ip, authHeader)
 	if err != nil {
 		log.Error("Error rendering nginx config: %s", err)

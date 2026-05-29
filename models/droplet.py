@@ -10,6 +10,8 @@ class Droplet(db.Model):
 	droplet_type = db.Column(db.String(80), nullable=False)
 	container_docker_image = db.Column(db.String(255), nullable=True)
 	container_docker_registry = db.Column(db.String(255), nullable=True)
+	container_runtime_profile = db.Column(db.String(32), nullable=True)
+	container_home_path = db.Column(db.String(255), nullable=True)
 	container_cores = db.Column(db.Integer, nullable=True)
 	container_memory = db.Column(db.Integer, nullable=True)
 	container_persistent_profile_path = db.Column(db.String(255), nullable=True)

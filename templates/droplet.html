@@ -22,6 +22,7 @@
 					"id": "{{ droplet.id }}",
 					"display_name": "{{ droplet.display_name }}",
 					"droplet_type": "{{ droplet.droplet_type }}",
+					"container_runtime_profile": "{{ droplet.container_runtime_profile if droplet.container_runtime_profile else 'flowcase' }}",
 					"image_path": "{{ droplet.image_path }}",
 				}
 			};
@@ -137,8 +138,8 @@
 
 		<iframe id="iframe-id" allow="autoplay; clipboard-read; clipboard-write;"></iframe>
 	</body>
-	<script src="/static/js/jsmpeg.min.js"></script>
-	<script src="/static/js/droplet/main.js"></script>
-	<script src="/static/js/droplet/control_panel.js"></script>
-	<script src="/static/js/droplet/loading_screen.js"></script>
+	<script src="/static/js/jsmpeg.min.js?v={{ cache_bust }}"></script>
+	<script src="/static/js/droplet/main.js?v={{ cache_bust }}"></script>
+	<script src="/static/js/droplet/control_panel.js?v={{ cache_bust }}"></script>
+	<script src="/static/js/droplet/loading_screen.js?v={{ cache_bust }}"></script>
 </html>

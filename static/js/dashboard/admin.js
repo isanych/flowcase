@@ -1462,6 +1462,21 @@ function ShowEditDroplet(instance_id = null)
 		</div>
 
 		<div class="admin-modal-card">
+			<p>Runtime Profile</p>
+			<select id="admin-edit-droplet-runtime-profile" onchange="UpdateDropletRuntimeProfileHelp()">
+				<option value="flowcase" ${ droplet != null && droplet.container_runtime_profile == "kasm" ? "" : "selected" }>Flowcase</option>
+				<option value="kasm" ${ droplet != null && droplet.container_runtime_profile == "kasm" ? "selected" : "" }>Kasm</option>
+			</select>
+			<small id="admin-edit-droplet-runtime-profile-help"></small>
+		</div>
+
+		<div class="admin-modal-card">
+			<p>Home Path Override</p>
+			<input type="text" id="admin-edit-droplet-home-path" value="${ droplet != null ? droplet.container_home_path ? droplet.container_home_path : "" : "" }">
+			<small>Leave blank to use the selected runtime profile default.</small>
+		</div>
+
+		<div class="admin-modal-card">
 			<p>Cores <span class="required">*</span></p>
 			<input type="number" id="admin-edit-droplet-cores" value="${ droplet != null ? (droplet.container_cores !== null ? droplet.container_cores : 1) : 1 }">
 		</div>
@@ -1512,6 +1527,7 @@ function ShowEditDroplet(instance_id = null)
 	`;
 
 	ChangeDropletType();
+	UpdateDropletRuntimeProfileHelp();
 	
 	// Populate network dropdown with available networks
 	FetchAdminNetworks(function(json) {
@@ -1546,6 +1562,22 @@ function ChangeDropletType()
 	} else {
 		containerOnly.style.display = "none";
 		serverOnly.style.display = "block";
+	}
+}
+
+function UpdateDropletRuntimeProfileHelp()
+{
+	var profileSelect = document.getElementById('admin-edit-droplet-runtime-profile');
+	var helpText = document.getElementById('admin-edit-droplet-runtime-profile-help');
+
+	if (!profileSelect || !helpText) {
+		return;
+	}
+
+	if (profileSelect.value == "kasm") {
+		helpText.innerText = "Uses /home/kasm-user by default and increases /dev/shm to 512MB for Kasm-style desktop images.";
+	} else {
+		helpText.innerText = "Uses /home/flowcase-user by default for Flowcase-native desktop images.";
 	}
 }
 
@@ -1618,19 +1650,21 @@ function SaveDroplet(droplet_id = null)
 	var data = JSON.stringify({
 		"id": droplet_id,
 		"display_name": document.getElementById('admin-edit-droplet-display-name').value,
-		"description": document.getElementById('admin-edit-droplet-description').value,
-		"image_path": document.getElementById('admin-edit-droplet-image-path').value,
+		"description": document.getElementById('admin-edit-droplet-description').value.trim(),
+		"image_path": document.getElementById('admin-edit-droplet-image-path').value.trim(),
 		"droplet_type": document.getElementById('admin-edit-droplet-type').value,
-		"container_docker_registry": document.getElementById('admin-edit-droplet-docker-registry').value,
-		"container_docker_image": document.getElementById('admin-edit-droplet-docker-image').value,
+		"container_docker_registry": document.getElementById('admin-edit-droplet-docker-registry').value.trim(),
+		"container_docker_image": document.getElementById('admin-edit-droplet-docker-image').value.trim(),
+		"container_runtime_profile": document.getElementById('admin-edit-droplet-runtime-profile').value,
+		"container_home_path": document.getElementById('admin-edit-droplet-home-path').value.trim(),
 		"container_cores": document.getElementById('admin-edit-droplet-cores').value,
 		"container_memory": document.getElementById('admin-edit-droplet-memory').value,
-		"container_persistent_profile_path": document.getElementById('admin-edit-droplet-persistent-profile').value,
-		"container_network": document.getElementById('admin-edit-droplet-network').value,
-		"server_ip": document.getElementById('admin-edit-droplet-ip-address').value,
+		"container_persistent_profile_path": document.getElementById('admin-edit-droplet-persistent-profile').value.trim(),
+		"container_network": document.getElementById('admin-edit-droplet-network').value.trim(),
+		"server_ip": document.getElementById('admin-edit-droplet-ip-address').value.trim(),
 		"server_port": document.getElementById('admin-edit-droplet-port').value,
-		"server_username": document.getElementById('admin-edit-droplet-username').value,
-		"server_password": document.getElementById('admin-edit-droplet-password').value,
+		"server_username": document.getElementById('admin-edit-droplet-username').value.trim(),
+		"server_password": document.getElementById('admin-edit-droplet-password').value.trim(),
 		"restricted_groups": selectedGroups
 	});
 	xhr.send(data);

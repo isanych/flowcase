@@ -15,6 +15,12 @@ from __init__ import db, __version__
 from models.droplet import Droplet, DropletInstance
 from models.user import User, Group
 from utils.logger import log
+from utils.container_runtime import (
+	get_container_home_path,
+	get_container_proxy_username,
+	get_container_shm_size,
+	get_container_startup_options,
+)
 import utils.docker
 import threading
 
@@ -297,7 +303,7 @@ def request_new_instance():
 		volume_name = f"flowcase_profile_{volume_name}"
 		
 		# Mount to user's home directory in container
-		container_path = "/home/flowcase-user"
+		container_path = get_container_home_path(droplet)
 		
 		try:
 			# Check if volume exists, create if not
@@ -330,15 +336,23 @@ def request_new_instance():
 		
 		# Create container with the specific network
 		if not isGuacDroplet:
+			container_kwargs = {
+				"image": image_name,
+				"name": name,
+				"environment": {"DISPLAY": ":1", "VNC_PW": current_user.auth_token, "VNC_RESOLUTION": resolution},
+				"detach": True,
+				"network": network,
+				"mem_limit": f"{droplet.container_memory}000000",
+				"cpu_shares": int(droplet.container_cores * 1024),
+				"mounts": [volume_mount] if volume_mount else None,
+			}
+			shm_size = get_container_shm_size(droplet)
+			if shm_size:
+				container_kwargs["shm_size"] = shm_size
+			container_kwargs.update(get_container_startup_options(droplet))
+
 			container = utils.docker.docker_client.containers.run(
-				image=image_name,
-				name=name,
-				environment={"DISPLAY": ":1", "VNC_PW": current_user.auth_token, "VNC_RESOLUTION": resolution},
-				detach=True,
-				network=network,
-				mem_limit=f"{droplet.container_memory}000000",
-				cpu_shares=int(droplet.container_cores * 1024),
-				mounts=[volume_mount] if volume_mount else None,
+				**container_kwargs,
 			)
 		else: # Guacamole droplet
 			container = utils.docker.docker_client.containers.run(
@@ -516,7 +530,8 @@ def check_resources(droplet: Droplet) -> Tuple[bool, str]:
 	return True, ""
 
 def generate_nginx_config(instance: DropletInstance, droplet: Droplet, ip: str, user: User) -> str:
-	authHeader = base64.b64encode(b'flowcase_user:' + user.auth_token.encode()).decode('utf-8')
+	upstream_username = get_container_proxy_username(droplet)
+	authHeader = base64.b64encode(f'{upstream_username}:'.encode() + user.auth_token.encode()).decode('utf-8')
 	container_name = f"flowcase_generated_{instance.id}"
 	 
 	if droplet.droplet_type == "container":
@@ -646,7 +661,14 @@ def droplet(instance_id: str):
 		using_guac = True
 		guac_token = generate_guac_token(droplet, current_user)
 
-	return render_template('droplet.html', instance_id=instance_id, droplet=droplet, guacamole=using_guac, guac_token=guac_token)
+	return render_template(
+		'droplet.html',
+		instance_id=instance_id,
+		droplet=droplet,
+		guacamole=using_guac,
+		guac_token=guac_token,
+		cache_bust=int(time.time())
+	)
 
 @droplet_bp.route('/api/instance/<string:instance_id>/destroy', methods=['GET'])
 @login_required

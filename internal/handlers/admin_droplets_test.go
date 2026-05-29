@@ -56,11 +56,12 @@ func TestListDropletsAdmin(t *testing.T) {
 	var out struct {
 		Success  bool `json:"success"`
 		Droplets []struct {
-			ID             string  `json:"id"`
-			DisplayName    string  `json:"display_name"`
-			DropletType    string  `json:"droplet_type"`
-			Description    *string `json:"description"`
-			ServerPassword *string `json:"server_password"`
+			ID                      string  `json:"id"`
+			DisplayName             string  `json:"display_name"`
+			DropletType             string  `json:"droplet_type"`
+			Description             *string `json:"description"`
+			ServerPassword          *string `json:"server_password"`
+			ContainerRuntimeProfile string  `json:"container_runtime_profile"`
 		} `json:"droplets"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
@@ -79,6 +80,10 @@ func TestListDropletsAdmin(t *testing.T) {
 	}
 	if out.Droplets[0].ServerPassword != nil {
 		t.Errorf("container droplet should have null server_password; got %q", *out.Droplets[0].ServerPassword)
+	}
+	if out.Droplets[0].ContainerRuntimeProfile != models.DefaultContainerRuntimeProfile {
+		t.Errorf("container runtime profile = %q, want %q",
+			out.Droplets[0].ContainerRuntimeProfile, models.DefaultContainerRuntimeProfile)
 	}
 	// VNC droplet: server_password masked.
 	if out.Droplets[1].ServerPassword == nil {
@@ -124,8 +129,8 @@ func TestEditDropletCreateContainer(t *testing.T) {
 		"container_docker_registry": "docker.io",
 		"container_docker_image":    "flowcaseweb/firefox",
 		// Numeric fields as strings — matches dashboard form serialization.
-		"container_cores":  "2",
-		"container_memory": "2048",
+		"container_cores":   "2",
+		"container_memory":  "2048",
 		"restricted_groups": []string{f.adminGrp.ID},
 	})
 	if resp.StatusCode != 200 {
@@ -162,6 +167,9 @@ func TestEditDropletCreateContainer(t *testing.T) {
 	if got.Description == nil || *got.Description != "browser" {
 		t.Errorf("description = %v", got.Description)
 	}
+	if got.ContainerRuntimeProfile == nil || *got.ContainerRuntimeProfile != models.DefaultContainerRuntimeProfile {
+		t.Errorf("container_runtime_profile = %v, want %q", got.ContainerRuntimeProfile, models.DefaultContainerRuntimeProfile)
+	}
 }
 
 func TestEditDropletCreateContainerNumericFields(t *testing.T) {
@@ -189,6 +197,36 @@ func TestEditDropletCreateContainerNumericFields(t *testing.T) {
 	}
 }
 
+func TestEditDropletCreateContainerKasmProfile(t *testing.T) {
+	f := newAdminFixture(t, true)
+	client := f.login(t)
+
+	resp, body := adminSend(t, client, "POST", f.srvURL+"/api/admin/droplet", map[string]any{
+		"display_name":              "Kasm Desktop",
+		"droplet_type":              "container",
+		"container_docker_registry": "docker.qac.perforce.com",
+		"container_docker_image":    "ubuntu-resolute-desktop",
+		"container_runtime_profile": "kasm",
+		"container_home_path":       "/home/kasm-user",
+		"container_cores":           "2",
+		"container_memory":          "4096",
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("status = %d; body=%s", resp.StatusCode, body)
+	}
+	var out struct {
+		DropletID string `json:"droplet_id"`
+	}
+	_ = json.Unmarshal(body, &out)
+	got, _ := f.droplets.Get(out.DropletID)
+	if got.ContainerRuntimeProfile == nil || *got.ContainerRuntimeProfile != models.KasmContainerRuntimeProfile {
+		t.Errorf("container_runtime_profile = %v, want %q", got.ContainerRuntimeProfile, models.KasmContainerRuntimeProfile)
+	}
+	if got.ContainerHomePathOverride == nil || *got.ContainerHomePathOverride != "/home/kasm-user" {
+		t.Errorf("container_home_path = %v, want /home/kasm-user", got.ContainerHomePathOverride)
+	}
+}
+
 func TestEditDropletEmptyStringsCollapseToNull(t *testing.T) {
 	f := newAdminFixture(t, true)
 	client := f.login(t)
@@ -199,6 +237,8 @@ func TestEditDropletEmptyStringsCollapseToNull(t *testing.T) {
 		"droplet_type":                      "container",
 		"container_docker_registry":         "docker.io",
 		"container_docker_image":            "flowcaseweb/edge",
+		"container_runtime_profile":         "",
+		"container_home_path":               "",
 		"container_cores":                   "1",
 		"container_memory":                  "1024",
 		"container_persistent_profile_path": "",
@@ -223,6 +263,12 @@ func TestEditDropletEmptyStringsCollapseToNull(t *testing.T) {
 	}
 	if got.ContainerNetwork != nil {
 		t.Errorf("container_network = %v, want nil", got.ContainerNetwork)
+	}
+	if got.ContainerHomePathOverride != nil {
+		t.Errorf("container_home_path = %v, want nil", got.ContainerHomePathOverride)
+	}
+	if got.ContainerRuntimeProfile == nil || *got.ContainerRuntimeProfile != models.DefaultContainerRuntimeProfile {
+		t.Errorf("container_runtime_profile = %v, want %q", got.ContainerRuntimeProfile, models.DefaultContainerRuntimeProfile)
 	}
 }
 
