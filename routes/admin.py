@@ -145,6 +145,7 @@ def api_admin_instances():
 					"container_memory": droplet.container_memory,
 					"container_network": droplet.container_network,
 					"container_extra_options": droplet.container_extra_options,
+					"container_sudo_nopasswd": bool(droplet.container_sudo_nopasswd),
 					"image_path": droplet.image_path
 				},
 				"user": {
@@ -188,6 +189,7 @@ def api_admin_droplets():
 			"container_persistent_profile_path": droplet.container_persistent_profile_path,
 			"container_network": droplet.container_network,
 			"container_extra_options": droplet.container_extra_options,
+			"container_sudo_nopasswd": bool(droplet.container_sudo_nopasswd),
 			"server_ip": droplet.server_ip,
 			"server_port": droplet.server_port,
 			"server_username": droplet.server_username,
@@ -293,6 +295,8 @@ def api_admin_edit_droplet():
 			droplet.container_extra_options = container_extra_options.strip()
 		else:
 			droplet.container_extra_options = None
+
+		droplet.container_sudo_nopasswd = bool(request.json.get('container_sudo_nopasswd', False))
 
 	elif droplet.droplet_type == "vnc" or droplet.droplet_type == "rdp" or droplet.droplet_type == "ssh":
 		droplet.server_ip = request.json.get('server_ip')

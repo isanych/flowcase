@@ -17,6 +17,7 @@ class Droplet(db.Model):
 	container_persistent_profile_path = db.Column(db.String(255), nullable=True)
 	container_network = db.Column(db.String(255), nullable=True)  # Docker network to use for this droplet
 	container_extra_options = db.Column(db.Text, nullable=True)  # docker run style extra options applied at container start
+	container_sudo_nopasswd = db.Column(db.Boolean, nullable=True, default=False)  # passwordless sudo for the desktop user
 	server_ip = db.Column(db.String(255), nullable=True)
 	server_port = db.Column(db.Integer, nullable=True)
 	server_username = db.Column(db.String(255), nullable=True)

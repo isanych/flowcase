@@ -34,6 +34,10 @@ def _ensure_droplet_runtime_columns():
 		statements.append(
 			"ALTER TABLE droplet ADD COLUMN container_extra_options TEXT"
 		)
+	if "container_sudo_nopasswd" not in column_names:
+		statements.append(
+			"ALTER TABLE droplet ADD COLUMN container_sudo_nopasswd BOOLEAN DEFAULT 0"
+		)
 
 	for statement in statements:
 		db.session.execute(text(statement))

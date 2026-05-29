@@ -367,6 +367,21 @@ def request_new_instance():
 			container = utils.docker.docker_client.containers.run(
 				**container_kwargs,
 			)
+
+			# Optional passwordless sudo for the desktop user. Written as root
+			# after start so it works regardless of runtime/entrypoint.
+			if getattr(droplet, "container_sudo_nopasswd", False):
+				desktop_user = os.path.basename(get_container_home_path(droplet).rstrip("/"))
+				try:
+					container.exec_run(
+						["sh", "-lc",
+						 f"printf '%s ALL=(ALL) NOPASSWD:ALL\\n' '{desktop_user}' > /etc/sudoers.d/flowcase-nopasswd "
+						 "&& chmod 0440 /etc/sudoers.d/flowcase-nopasswd"],
+						user="root",
+					)
+					log("INFO", f"Enabled passwordless sudo for {desktop_user} in {name}")
+				except Exception as e:
+					log("WARNING", f"Could not enable passwordless sudo for {name}: {str(e)}")
 		else: # Guacamole droplet
 			container = utils.docker.docker_client.containers.run(
 				image=f"flowcaseweb/flowcase-guac:{__version__}",

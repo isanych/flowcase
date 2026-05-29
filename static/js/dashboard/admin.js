@@ -1505,6 +1505,11 @@ function ShowEditDroplet(instance_id = null)
 			<textarea id="admin-edit-droplet-extra-options" rows="3" placeholder="--privileged --device /dev/dri:/dev/dri -e FOO=bar --shm-size 1g">${ droplet != null && droplet.container_extra_options ? droplet.container_extra_options : "" }</textarea>
 			<small>docker run style flags applied when the container starts. Supported: --privileged, --device, --cap-add/--cap-drop, --security-opt, -e/--env, -v/--volume, --tmpfs, --sysctl, --gpus, --shm-size, -m/--memory, --cpus, --network, --hostname, -u/--user, --entrypoint, --add-host, --dns, --restart, --label, -p/--publish. Overrides Flowcase defaults.</small>
 		</div>
+
+		<div class="admin-modal-card">
+			<label><input type="checkbox" id="admin-edit-droplet-sudo-nopasswd" ${ droplet != null && droplet.container_sudo_nopasswd ? "checked" : "" }> Passwordless sudo</label>
+			<small>Let the desktop user run sudo without a password (writes /etc/sudoers.d in the container at start).</small>
+		</div>
 	</div>
 
 	<div id="admin-droplet-edit-server-only">
@@ -1668,6 +1673,7 @@ function SaveDroplet(droplet_id = null)
 		"container_persistent_profile_path": document.getElementById('admin-edit-droplet-persistent-profile').value.trim(),
 		"container_network": document.getElementById('admin-edit-droplet-network').value.trim(),
 		"container_extra_options": document.getElementById('admin-edit-droplet-extra-options').value.trim(),
+		"container_sudo_nopasswd": document.getElementById('admin-edit-droplet-sudo-nopasswd').checked,
 		"server_ip": document.getElementById('admin-edit-droplet-ip-address').value.trim(),
 		"server_port": document.getElementById('admin-edit-droplet-port').value,
 		"server_username": document.getElementById('admin-edit-droplet-username').value.trim(),
