@@ -30,6 +30,10 @@ def _ensure_droplet_runtime_columns():
 		statements.append(
 			"ALTER TABLE droplet ADD COLUMN container_home_path VARCHAR(255)"
 		)
+	if "container_extra_options" not in column_names:
+		statements.append(
+			"ALTER TABLE droplet ADD COLUMN container_extra_options TEXT"
+		)
 
 	for statement in statements:
 		db.session.execute(text(statement))

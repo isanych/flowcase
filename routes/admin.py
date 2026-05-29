@@ -15,6 +15,7 @@ from utils.container_runtime import (
 	SUPPORTED_CONTAINER_RUNTIME_PROFILES,
 	get_container_runtime_profile,
 )
+from utils.docker_options import parse_docker_run_options, DockerOptionsError
 import utils.docker
 import subprocess
 
@@ -143,6 +144,7 @@ def api_admin_instances():
 					"container_cores": droplet.container_cores,
 					"container_memory": droplet.container_memory,
 					"container_network": droplet.container_network,
+					"container_extra_options": droplet.container_extra_options,
 					"image_path": droplet.image_path
 				},
 				"user": {
@@ -185,6 +187,7 @@ def api_admin_droplets():
 			"container_memory": droplet.container_memory,
 			"container_persistent_profile_path": droplet.container_persistent_profile_path,
 			"container_network": droplet.container_network,
+			"container_extra_options": droplet.container_extra_options,
 			"server_ip": droplet.server_ip,
 			"server_port": droplet.server_port,
 			"server_username": droplet.server_username,
@@ -279,7 +282,18 @@ def api_admin_edit_droplet():
 		droplet.container_network = request.json.get('container_network')
 		if not droplet.container_network:
 			droplet.container_network = None
-  
+
+		container_extra_options = request.json.get('container_extra_options')
+		if container_extra_options and container_extra_options.strip():
+			# Validate now so a bad string can't be saved and silently break starts.
+			try:
+				parse_docker_run_options(container_extra_options)
+			except DockerOptionsError as e:
+				return jsonify({"success": False, "error": f"Invalid additional docker options: {e}"}), 400
+			droplet.container_extra_options = container_extra_options.strip()
+		else:
+			droplet.container_extra_options = None
+
 	elif droplet.droplet_type == "vnc" or droplet.droplet_type == "rdp" or droplet.droplet_type == "ssh":
 		droplet.server_ip = request.json.get('server_ip')
 		if not droplet.server_ip:

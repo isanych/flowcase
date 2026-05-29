@@ -23,6 +23,7 @@ from utils.container_runtime import (
 	get_container_startup_options,
 	KASM_CONTAINER_RUNTIME_PROFILE,
 )
+from utils.docker_options import parse_docker_run_options, merge_container_options
 import utils.docker
 import threading
 
@@ -352,6 +353,16 @@ def request_new_instance():
 			if shm_size:
 				container_kwargs["shm_size"] = shm_size
 			container_kwargs.update(get_container_startup_options(droplet))
+
+			# Admin-defined extra docker options (docker run style). Custom
+			# options win over Flowcase defaults; environment is deep-merged so
+			# DISPLAY/VNC_PW/VNC_RESOLUTION survive unless explicitly overridden.
+			extra_options = parse_docker_run_options(
+				getattr(droplet, "container_extra_options", None)
+			)
+			if extra_options:
+				log("INFO", f"Applying extra docker options for {droplet.display_name}: {list(extra_options.keys())}")
+				merge_container_options(container_kwargs, extra_options)
 
 			container = utils.docker.docker_client.containers.run(
 				**container_kwargs,
