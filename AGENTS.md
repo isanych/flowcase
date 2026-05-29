@@ -80,53 +80,85 @@ This prevents nginx crash loops and `404 page not found` / broken restart states
 - `internal/nginx/render.go`
 - `internal/nginx/render_test.go`
 
-## Resolved issue: Kasm "background only" / black canvas
+## Kasm black canvas / "stuck on Starting" — RESOLVED (2026-05-29)
 
-### Root cause
+Two root causes, both now fixed: a broken KasmVNC build in the image, and a
+missing cross-origin-isolation requirement that KasmVNC 1.3.4 introduced.
 
-The "background only" symptom was **not** a codec, paint, auth, or image-side
-problem. It was a client-side resize-mode bug.
+> Earlier revisions of this file blamed first `resize=remote`, then a generic
+> "server-side defect". Both were incomplete. The accurate story is below.
 
-`static/js/droplet/main.js` connected every container session with
-`resize=remote`. For a Kasm session that tells the noVNC client to resize the
-**server framebuffer** to the iframe's pixel size. The Kasm desktop (XFCE root
-window + panel) does not reflow on a KasmVNC dynamic resize, so the framebuffer
-grew/shrank while the desktop content stayed in its original rectangle. The
-visible canvas region ended up entirely outside the painted area → black
-("background only"). This also fought the resolution pinned into
-`~/.vnc/kasmvnc.yaml` by the startup wrapper.
+### Root cause 1 — KasmVNC version in the image
 
-### Fix
+The `ubuntu-resolute-desktop` image was first built with **KasmVNC 1.4.2**
+(custom `kasmvncbuilder:resolute` build). 1.4.2 in that build sends **zero**
+framebuffer updates to interactive clients:
 
-`main.js` now selects the resize mode per runtime:
-
-```js
-var resizeMode = isKasmRuntime ? 'scale' : 'remote';
+```
+EncodeManager: Framebuffer updates: 0 / Total: 0 rects, 0 pixels
+ComparingUpdateTracker: 0 pixels in / 0 pixels out
 ```
 
-`resize=scale` makes the KasmVNC client set `scaleViewport=true` and
-`resizeSession=false`, so it **never** requests a remote resize. The server
-framebuffer stays at the configured resolution (proven to fill the desktop
-fully) and the canvas is scaled client-side to fit the iframe. Flowcase-native
-images keep `remote` (worked as the control case).
+(The `get_screenshot` HTTP API still works because it reads the framebuffer
+directly, bypassing the RFB encode path — which is why dashboard previews looked
+fine while the live session was black.)
 
-### Evidence (verified end to end)
+The working Flowcase-native images use **KasmVNC 1.3.3**. Rebuilding the image
+with **KasmVNC 1.3.4** (built for Ubuntu 26.04 / resolute) fixes frame delivery.
+The image now ships 1.3.4 via the `core-ubuntu-resolute` base.
 
-1. Server framebuffer at rest = configured `1280x720`, desktop fully painted,
-   no black margins (captured via `ffmpeg -f x11grab` on `DISPLAY=:1`).
-2. The old bug capture showed the desktop crammed into a small region of an
-   oversized black framebuffer — the result of a `resize=remote` event.
-3. KasmVNC client source (`www/assets/ui-*.js`) confirms the mapping:
-   `rfb.scaleViewport = getSetting("resize")==="scale"`,
-   `rfb.resizeSession = getSetting("resize")==="remote"`, and
-   `_requestRemoteResize` is gated entirely on `resizeSession`.
+### Root cause 2 — cross-origin isolation (SharedArrayBuffer)
 
-### Verifying after redeploy
+KasmVNC 1.3.4 / 1.4.x decode frames in a worker backed by `SharedArrayBuffer`,
+which the browser only exposes when the page is **cross-origin isolated**. The
+embedded KasmVNC client sends `COOP: same-origin` + `COEP: require-corp`, but
+isolation also requires the **top-level Flowcase droplet page** to send them.
+Without that, `SharedArrayBuffer` is `undefined`, the decoder never starts, the
+client never requests frames, and the session is black / stuck on "Starting".
 
-Static JS is baked into the prod web image, so prod needs a rebuild:
-`docker compose up -d --build web`. The dev compose mounts the source, so the
-change is already live there. Always test with a **freshly created** Kasm
-session — old sessions never pick up startup/client changes.
+Fix: `routes/droplet.py` sets `Cross-Origin-Opener-Policy: same-origin` +
+`Cross-Origin-Embedder-Policy: require-corp` on `/droplet/<id>` for the Kasm
+runtime, and `templates/droplet.html` loads the cdnjs Font Awesome stylesheet
+with `crossorigin="anonymous"` so it isn't blocked under `require-corp`.
+
+### Flowcase changes that make Kasm work
+
+1. **`routes/droplet.py`** — COOP/COEP on the droplet page (kasm runtime only;
+   guacamole/native iframes are left untouched). Required for SharedArrayBuffer.
+2. **`templates/droplet.html`** — `crossorigin="anonymous"` on the CDN stylesheet.
+3. **`utils/container_runtime.py`** — the Kasm startup wrapper no longer strips
+   `videoCodec` / `allow_environment_variables` and no longer forces
+   `compare_framebuffer: off` (all 1.4.2-era mitigations). On 1.3.4, stripping
+   `videoCodec` launches Xvnc with **no encoder → 0 frames → black**. The wrapper
+   now only writes the requested resolution into `~/.vnc/kasmvnc.yaml` (env is
+   lost across `su`, so this is how the geometry is applied) and runs the normal
+   startup chain + a one-shot `xrefresh`.
+4. **`static/js/droplet/main.js`** — `resize=scale` for the Kasm runtime
+   (`scaleViewport=true`, no server-side resize), `remote` for native.
+
+### Verified end to end
+
+Fresh session on the rebuilt image: droplet page returns
+`COOP=same-origin COEP=require-corp`; container runs with `videoCodec auto` and
+`geometry 1280x720`; nginx config valid + per-session conf loaded; the desktop
+renders fully in the browser.
+
+### Operational notes
+
+The interactive (RFB) path and the `get_screenshot` API are independent — a
+working dashboard preview does **not** prove the live session works; always test
+a real `/droplet/<id>` page on a freshly created session.
+
+Static JS/templates and Python are baked into the `flowcaseweb/flowcase` image,
+so prod must be rebuilt to pick up these changes:
+`docker compose up -d --build web`.
+
+A per-session nginx config that references a container which has died abnormally
+(crash / direct `docker rm`, i.e. not through the destroy endpoint) makes
+`nginx -s reload` fail (`host not found in upstream`), which blocks *new*
+sessions from loading and looks like "stuck on Starting". Orphaned configs are
+cleaned on web startup (`cleanup_nginx_configs`); a crashed session may need a
+web restart (or manual conf removal) to clear.
 
 ## Troubleshooting already tried
 
@@ -188,22 +220,28 @@ These steps were already implemented or tested and should **not** be repeated bl
 4. **Check whether the browser opened the dashboard preview only**
    - If logs show only `/api/get_screenshot`, the interactive session was not actually tested.
 
-5. **If a fresh session is still black**
-   - Confirm `main.js` is sending `resize=scale` for the Kasm runtime (view
-     source of `/static/js/droplet/main.js` through the browser, check cache
-     bust). A stale cached `resize=remote` reproduces the original bug.
-   - Confirm the server framebuffer matches the configured resolution and the
-     desktop fills it (`ffmpeg -f x11grab` on `DISPLAY=:1`, or the step-3
-     `xrandr` check). If the framebuffer is larger than the desktop content,
-     something is still issuing a remote resize.
-   - Image-side changes (different KasmVNC version, native rebuild) are **not**
-     expected to be needed — the desktop renders fully at its native resolution.
+5. **If a fresh session is still black / stuck on Starting** — work the two
+   resolved root causes (see "Kasm black canvas — RESOLVED"):
+   - **KasmVNC version.** Confirm the image runs KasmVNC **1.3.4**
+     (`dpkg -l | grep kasmvnc`). 1.4.2 sends 0 framebuffer updates. Check the
+     session log for `EncodeManager: Framebuffer updates: 0`.
+   - **Cross-origin isolation.** In the browser console on `/droplet/<id>`,
+     `self.crossOriginIsolated` must be `true` and `SharedArrayBuffer` defined.
+     If false, the droplet page is missing `COOP: same-origin` /
+     `COEP: require-corp` — verify the rebuilt `flowcaseweb/flowcase` image has
+     the `routes/droplet.py` change (`docker compose up -d --build web`).
+   - **videoCodec.** `ps -ef | grep Xvnc` inside the container must include
+     `-videoCodec`. If absent, the startup wrapper is still stripping it.
+   - **Stale nginx conf.** `docker exec flowcase-nginx nginx -t`. A
+     `host not found in upstream` error means a dead session's conf is blocking
+     reload; remove it (or restart web) and reload.
 
 ## Practical guidance
 
 - Treat Flowcase proxy/auth issues as solved.
 - Treat restart-related stale session/nginx issues as solved.
-- Treat the "background only" / black canvas issue as **solved** via
-  `resize=scale` (see "Resolved issue"). Do not chase codec/paint/image-side
-  causes for it; the previous "interactive client/rendering compatibility"
-  framing was wrong.
+- The "background only" / black canvas / "stuck on Starting" issue is **solved**
+  by: KasmVNC **1.3.4** in the image + COOP/COEP on the droplet page +
+  not stripping `videoCodec` + `resize=scale`. See the RESOLVED section. Do not
+  re-strip `videoCodec`/`allow_environment_variables` or re-add
+  `compare_framebuffer: off` — those were 1.4.2 mitigations and break 1.3.4.

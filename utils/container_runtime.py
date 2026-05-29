@@ -14,23 +14,29 @@ DEFAULT_CONTAINER_HOME_PATHS = {
 KASM_CONTAINER_SHM_SIZE = "512m"
 DEFAULT_PROXY_USERNAME = "flowcase_user"
 KASM_PROXY_USERNAME = "kasm_user"
+# Kasm runtime startup.
+#
+# The Kasm image (ubuntu-resolute-desktop) ships KasmVNC 1.3.4 built for Ubuntu
+# 26.04. Earlier revisions of this wrapper stripped `videoCodec` and
+# `allow_environment_variables_to_override_config_settings` from the config and
+# forced `encoding.compare_framebuffer: off` -- mitigations attempted against a
+# broken KasmVNC 1.4.2 build. On 1.3.4 those are actively harmful: removing the
+# `videoCodec` config line makes KasmVNC launch Xvnc without its encoder and
+# send ZERO framebuffer updates (the session renders as a black canvas).
+#
+# So we no longer strip anything from the config. We only write the requested
+# desktop resolution into ~/.vnc/kasmvnc.yaml (the image otherwise defaults to
+# 1024x768), then run the image's normal startup chain as kasm-user plus a
+# one-shot xrefresh repaint after the desktop comes up.
 KASM_CONTAINER_STARTUP_COMMAND = (
-	"if [ -f /etc/kasmvnc/kasmvnc.yaml ]; then "
-	"sed -i '/allow_environment_variables_to_override_config_settings/d;"
-	"/^\\s*videoCodec\\s*:/d' /etc/kasmvnc/kasmvnc.yaml; "
-	"fi; "
 	"mkdir -p /home/kasm-user/.vnc; "
 	"if [ -n \"$VNC_RESOLUTION\" ]; then "
 	"W=\"${VNC_RESOLUTION%x*}\"; "
 	"H=\"${VNC_RESOLUTION#*x}\"; "
-	"printf 'desktop:\\n  resolution:\\n    width: %s\\n    height: %s\\n"
-	"encoding:\\n  compare_framebuffer: off\\n' "
+	"printf 'desktop:\\n  resolution:\\n    width: %s\\n    height: %s\\n' "
 	"\"$W\" \"$H\" > /home/kasm-user/.vnc/kasmvnc.yaml; "
-	"else "
-	"printf 'encoding:\\n  compare_framebuffer: off\\n' "
-	"> /home/kasm-user/.vnc/kasmvnc.yaml; "
-	"fi; "
 	"chown -R kasm-user:kasm-user /home/kasm-user/.vnc; "
+	"fi; "
 	"su -s /bin/bash -c 'sleep 5; DISPLAY=:1 xrefresh -root' kasm-user & "
 	"exec su -s /bin/bash -c "
 	"'/dockerstartup/kasm_default_profile.sh "

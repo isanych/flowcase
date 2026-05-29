@@ -18,8 +18,10 @@ from utils.logger import log
 from utils.container_runtime import (
 	get_container_home_path,
 	get_container_proxy_username,
+	get_container_runtime_profile,
 	get_container_shm_size,
 	get_container_startup_options,
+	KASM_CONTAINER_RUNTIME_PROFILE,
 )
 import utils.docker
 import threading
@@ -661,14 +663,28 @@ def droplet(instance_id: str):
 		using_guac = True
 		guac_token = generate_guac_token(droplet, current_user)
 
-	return render_template(
+	response = make_response(render_template(
 		'droplet.html',
 		instance_id=instance_id,
 		droplet=droplet,
 		guacamole=using_guac,
 		guac_token=guac_token,
 		cache_bust=int(time.time())
-	)
+	))
+
+	# KasmVNC 1.3.4+/1.4.x decode frames with a SharedArrayBuffer-backed worker,
+	# which the browser only exposes when the page is cross-origin isolated.
+	# The embedded KasmVNC client already sends COOP/COEP, but cross-origin
+	# isolation also requires the *top-level* document (this page) to opt in,
+	# otherwise SharedArrayBuffer is undefined, the decoder never starts, and the
+	# session renders as a black canvas. Scope this to the Kasm runtime so the
+	# Flowcase-native and Guacamole iframes (which may not emit CORP headers) are
+	# not blocked by require-corp.
+	if not using_guac and get_container_runtime_profile(droplet) == KASM_CONTAINER_RUNTIME_PROFILE:
+		response.headers['Cross-Origin-Opener-Policy'] = 'same-origin'
+		response.headers['Cross-Origin-Embedder-Policy'] = 'require-corp'
+
+	return response
 
 @droplet_bp.route('/api/instance/<string:instance_id>/destroy', methods=['GET'])
 @login_required
