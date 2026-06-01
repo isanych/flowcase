@@ -183,7 +183,7 @@ if ($enableAuthentik -eq "y" -or $enableAuthentik -eq "Y") {
 Write-Header "Starting Flowcase"
 Write-InfoMsg "This may take a few minutes on first run..."
 
-docker compose up -d
+docker compose up -d --build
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Containers started"
 } else {

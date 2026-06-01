@@ -175,7 +175,7 @@ fi
 print_header "Starting Flowcase"
 print_info "This may take a few minutes on first run..."
 
-docker compose up -d
+docker compose up -d --build
 
 print_success "Containers started"
 
